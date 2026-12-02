@@ -16,15 +16,15 @@ El dashboard está disponible en: **https://sismos-hermes-reyes.streamlit.app**
 
 ![Captura del dashboard](captura_dashboard.png)
 
-El tablero tiene filtros por tipo de evento, clase de profundidad, magnitud y años, y cuatro secciones: exploración de datos, visualizaciones, validación estadística y hallazgos.
+El tablero tiene filtros por tipo de evento, clase de profundidad, magnitud y años, y cuatro secciones: exploración de datos, visualizaciones, validación estadística y hallazgos. La sección de visualizaciones responde cuatro preguntas con un gráfico y una conclusión cada una: dónde ocurren los sismos (mapa), cuándo (eventos por año), qué tan fuertes son (clases de magnitud) y a qué profundidad se originan (clases de profundidad). Los demás gráficos de la Tarea 3 quedan en un desplegable de detalle técnico.
 
 ## Hallazgos principales
 
 1. El 68.6 % de los sismos registrados son moderados (magnitud entre 5.5 y 5.9). Solo 40 eventos en 52 años alcanzaron magnitud 8 o más.
-2. El 79.9 % de los sismos se originan a menos de 70 km de profundidad, que son los que más sacuden el terreno y las construcciones.
-3. Los epicentros se concentran en el Cinturón de Fuego del Pacífico y en la franja que va del Mediterráneo a Indonesia, siguiendo los bordes de las placas tectónicas.
-4. La profundidad de los sismos naturales (71.3 km en promedio) es muy distinta a la de las explosiones nucleares (0.3 km). La prueba t de Welch confirmó que la diferencia no se debe al azar (t = 85.62, p < 0.001).
-5. El número de sismos registrados por año pasó de unos 240 en 1965 a entre 450 y 550 en los años recientes, lo que se explica sobre todo por la mejora de las redes de medición y no por un aumento de la actividad sísmica.
+2. El 79.9 % de los eventos se originan a menos de 70 km de profundidad.
+3. Los epicentros se concentran alrededor del océano Pacífico y en una franja que va del Mediterráneo a Indonesia. Por otras fuentes se sabe que estas franjas coinciden con los bordes de las placas tectónicas.
+4. Las explosiones nucleares del catálogo se registran cerca de la superficie (0.3 km en promedio), mientras que los sismos naturales abarcan profundidades mucho más variadas (71.3 km en promedio, hasta 700 km). La prueba t de Welch confirmó que la diferencia no se debe al azar (t = 85.62, p < 0.001). Aun así, cerca de ocho de cada diez sismos también son superficiales, por lo que la profundidad sola no permite distinguir un sismo de una explosión.
+5. El número de sismos registrados por año aumentó: en 1965 hubo 339, el promedio de 1965 a 1969 fue de unos 290 por año y el de 2007 a 2016 de unos 520. El catálogo no mide la cobertura de las estaciones, pero por otras fuentes se sabe que las redes sismológicas crecieron en ese periodo, así que el aumento no indica necesariamente más actividad sísmica.
 
 ## Estructura del repositorio
 
