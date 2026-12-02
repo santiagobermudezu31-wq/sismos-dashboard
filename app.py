@@ -17,11 +17,14 @@ ETIQUETAS_TIPO = {
 CLASES_PROF = ['Superficial (≤70 km)', 'Intermedia (70–300 km)', 'Profunda (>300 km)']
 CLASES_MAG = ['Moderado (5.5–5.9)', 'Fuerte (6.0–6.9)', 'Mayor (7.0–7.9)', 'Gran (≥8.0)']
 COLORES_PROF = ['#e76f51', '#2a9d8f', '#264653']
+NOMBRE_CORTO_PROF = dict(zip(CLASES_PROF, ['Superficial', 'Intermedia', 'Profunda']))
+COLOR_POR_CLASE = dict(zip(CLASES_PROF, COLORES_PROF))
+COLUMNAS = ['Date', 'Time', 'Latitude', 'Longitude', 'Type', 'Depth', 'Magnitude', 'Magnitude Type']
 
 
 @st.cache_data
 def cargar_datos(ruta='database.csv'):
-    df = pd.read_csv(ruta)
+    df = pd.read_csv(ruta, usecols=COLUMNAS)
     df['Datetime'] = pd.to_datetime(df['Date'] + ' ' + df['Time'], format='%m/%d/%Y %H:%M:%S', errors='coerce')
     sin_fecha = df['Datetime'].isna()
     df.loc[sin_fecha, 'Datetime'] = (pd.to_datetime(df.loc[sin_fecha, 'Date'], errors='coerce', utc=True)
@@ -56,12 +59,23 @@ with st.sidebar:
     st.header('Filtros')
     st.caption('Todos los números y gráficos del tablero cambian según lo que elija aquí.')
 
-    tipos = st.multiselect('Tipo de evento', options=list(ETIQUETAS_TIPO.values()),
-                           default=list(ETIQUETAS_TIPO.values()))
-    clases_prof = st.multiselect('Profundidad del evento', options=CLASES_PROF, default=CLASES_PROF)
-    rango_mag = st.slider('Magnitud', min_value=5.5, max_value=9.1, value=(5.5, 9.1), step=0.1)
-    rango_anio = st.slider('Años', min_value=int(df['Year'].min()), max_value=int(df['Year'].max()),
-                           value=(int(df['Year'].min()), int(df['Year'].max())))
+    anio_min, anio_max = int(df['Year'].min()), int(df['Year'].max())
+    VALORES_INICIALES = {'f_tipos': list(ETIQUETAS_TIPO.values()), 'f_prof': CLASES_PROF,
+                         'f_mag': (5.5, 9.1), 'f_anios': (anio_min, anio_max)}
+    for clave, valor in VALORES_INICIALES.items():
+        st.session_state.setdefault(clave, valor)
+
+    def restablecer_filtros():
+        for clave, valor in VALORES_INICIALES.items():
+            st.session_state[clave] = valor
+
+    tipos = st.multiselect('Tipo de evento', options=list(ETIQUETAS_TIPO.values()), key='f_tipos')
+    clases_prof = st.multiselect('Profundidad del evento', options=CLASES_PROF, key='f_prof',
+                                 format_func=NOMBRE_CORTO_PROF.get,
+                                 help='Superficial: hasta 70 km. Intermedia: de 70 a 300 km. Profunda: más de 300 km.')
+    rango_mag = st.slider('Magnitud', min_value=5.5, max_value=9.1, step=0.1, key='f_mag')
+    rango_anio = st.slider('Años', min_value=anio_min, max_value=anio_max, key='f_anios')
+    st.button('Restablecer filtros', on_click=restablecer_filtros, width='stretch')
 
     st.divider()
     st.caption('Fuente: U.S. Geological Survey (USGS), *Significant Earthquakes, 1965–2016*, vía Kaggle.')
@@ -85,16 +99,33 @@ if df_f.empty:
 tab_exp, tab_vis, tab_est, tab_hal = st.tabs(['Exploración de datos', 'Visualizaciones',
                                               'Validación estadística', 'Hallazgos'])
 
+
+def mostrar(fig, contenedor=st):
+    fig.tight_layout()
+    contenedor.pyplot(fig)
+    plt.close(fig)
+
+
+def de_cada_diez(parte, total):
+    return round(parte / total * 10) if total else 0
+
+
 # ---------------- Exploración de datos ----------------
 with tab_exp:
     st.subheader('Resumen de los registros seleccionados')
-    c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric('Registros', f'{len(df_f):,}'.replace(',', ' '),
-              delta=f'{len(df_f) / len(df) * 100:.1f} % del total', delta_color='off')
-    c2.metric('Magnitud media', f'{df_f["Magnitude"].mean():.2f}')
-    c3.metric('Desv. estándar magnitud', f'{df_f["Magnitude"].std():.2f}' if len(df_f) > 1 else 'n/d')
-    c4.metric('Profundidad media', f'{df_f["Depth"].mean():.1f} km')
-    c5.metric('Desv. estándar profundidad', f'{df_f["Depth"].std():.1f} km' if len(df_f) > 1 else 'n/d')
+    fila1 = st.columns(3)
+    fila1[0].metric('Registros', f'{len(df_f):,}'.replace(',', ' '),
+                    help=f'Equivale al {len(df_f) / len(df) * 100:.1f} % de los {len(df):,} eventos del catálogo.'
+                    .replace(',', ' '))
+    fila1[1].metric('Magnitud media', f'{df_f["Magnitude"].mean():.2f}',
+                    help='Promedio de la magnitud de los eventos seleccionados.')
+    fila1[2].metric('Profundidad media', f'{df_f["Depth"].mean():.1f} km',
+                    help='Promedio de la profundidad a la que se originaron los eventos.')
+    fila2 = st.columns(2)
+    fila2[0].metric('Desv. estándar magnitud', f'{df_f["Magnitude"].std():.2f}' if len(df_f) > 1 else 'n/d',
+                    help='Desviación estándar de la magnitud: qué tanto se alejan las magnitudes de su promedio.')
+    fila2[1].metric('Desv. estándar profundidad', f'{df_f["Depth"].std():.1f} km' if len(df_f) > 1 else 'n/d',
+                    help='Desviación estándar de la profundidad: qué tanto se alejan las profundidades de su promedio.')
 
     st.caption('La desviación estándar indica qué tan dispersos están los valores alrededor del promedio: '
                'entre más alta, más diferentes son los eventos entre sí.')
@@ -107,6 +138,9 @@ with tab_exp:
                               'Depth_Class': 'Clase de profundidad', 'Magnitude_Class': 'Clase de magnitud'})
              .sort_values('Fecha y hora (UTC)'))
     st.dataframe(tabla, width='stretch', hide_index=True, height=420)
+    st.download_button('Descargar los registros filtrados (CSV)',
+                       data=tabla.to_csv(index=False).encode('utf-8-sig'),
+                       file_name='sismos_filtrados.csv', mime='text/csv')
 
     with st.expander('Ver estadísticas descriptivas de magnitud y profundidad'):
         desc = df_f[['Magnitude', 'Depth']].describe().T
@@ -116,88 +150,158 @@ with tab_exp:
 
 # ---------------- Visualizaciones ----------------
 with tab_vis:
-    st.subheader('Gráficos del análisis exploratorio')
-    st.caption('Gráficos de la Parte 3 de la Tarea 3, recalculados con los filtros activos.')
+    st.subheader('Dónde, cuándo, qué tan fuertes y a qué profundidad')
+    st.caption('Los cuatro gráficos se recalculan con los filtros activos. Debajo de cada pregunta está la '
+               'conclusión para la selección actual.')
 
-    col_a, col_b = st.columns(2)
+    n_total = len(df_f)
 
-    with col_a:
-        conteo = df_f['Magnitude Type'].value_counts().head(10)
-        fig, ax = plt.subplots(figsize=(7, 4.5))
-        sns.barplot(x=conteo.values, y=conteo.index, hue=conteo.index, palette='viridis', legend=False, ax=ax)
-        for i, v in enumerate(conteo.values):
-            ax.text(v, i, f' {v:,}', va='center', fontsize=9)
-        ax.set_xlim(0, conteo.max() * 1.15)
-        ax.set_title('Eventos por tipo de magnitud (10 más frecuentes)')
-        ax.set_xlabel('Número de eventos')
-        ax.set_ylabel('Tipo de magnitud')
-        fig.tight_layout()
-        st.pyplot(fig)
-        plt.close(fig)
-
-    with col_b:
-        presentes = [c for c in CLASES_PROF if c in df_f['Depth_Class'].unique()]
-        fig, ax = plt.subplots(figsize=(7, 4.5))
-        sns.violinplot(data=df_f, x='Depth_Class', y='Magnitude', hue='Depth_Class', order=presentes,
-                       hue_order=presentes, palette='Set2', inner='quartile', cut=0, legend=False, ax=ax)
-        n_clase = df_f['Depth_Class'].value_counts().reindex(presentes)
-        ax.set_xticks(range(len(presentes)))
-        ax.set_xticklabels([f'{c}\n(n = {n:,})' for c, n in n_clase.items()], fontsize=9)
-        ax.set_title('Magnitud según la profundidad del sismo')
-        ax.set_xlabel('Clase de profundidad')
-        ax.set_ylabel('Magnitud')
-        fig.tight_layout()
-        st.pyplot(fig)
-        plt.close(fig)
-
-    fig, axes = plt.subplots(1, 2, figsize=(13, 3.8))
-    sns.boxplot(x=df_f['Magnitude'], color='#f4a261',
-                flierprops=dict(marker='o', markersize=3, alpha=0.4), ax=axes[0])
-    axes[0].set_title('Distribución de la magnitud')
-    axes[0].set_xlabel('Magnitud')
-    sns.boxplot(x=df_f['Depth'], color='#2a9d8f',
-                flierprops=dict(marker='o', markersize=3, alpha=0.4), ax=axes[1])
-    axes[1].set_title('Distribución de la profundidad')
-    axes[1].set_xlabel('Profundidad (km)')
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
-
-    por_tipo = df_f.groupby(['Year', 'Tipo']).size().unstack(fill_value=0)
-    mag_anual = df_f.groupby('Year')['Magnitude'].agg(['mean', 'max'])
-    fig, axes = plt.subplots(2, 1, figsize=(13, 7), sharex=True)
-    for tipo, color in [('Sismo natural', 'tab:blue'), ('Explosión nuclear', 'tab:red')]:
-        if tipo in por_tipo.columns:
-            axes[0].plot(por_tipo.index, por_tipo[tipo], marker='o', ms=3, color=color, label=tipo)
-    axes[0].set_title('Eventos registrados por año según tipo de evento')
-    axes[0].set_ylabel('Eventos por año')
-    if axes[0].get_legend_handles_labels()[0]:
-        axes[0].legend(title='Tipo de evento')
-    axes[1].plot(mag_anual.index, mag_anual['max'], color='tab:purple', marker='o', ms=3,
-                 label='Magnitud máxima del año')
-    axes[1].plot(mag_anual.index, mag_anual['mean'], color='tab:green', marker='s', ms=3,
-                 label='Magnitud promedio del año')
-    axes[1].set_title('Magnitud máxima y promedio por año')
-    axes[1].set_xlabel('Año')
-    axes[1].set_ylabel('Magnitud')
-    axes[1].legend()
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
-
-    fig, ax = plt.subplots(figsize=(13, 6.5))
+    # Dónde
+    st.markdown('#### ¿Dónde ocurren?')
+    if 'Sismo natural' in tipos:
+        st.markdown('**Los epicentros no se reparten al azar:** se concentran en franjas alrededor del océano '
+                    'Pacífico y en una franja que va del Mediterráneo hasta Indonesia.')
+    else:
+        st.markdown('**Los eventos seleccionados se concentran en unos pocos lugares del planeta.**')
+    fig, ax = plt.subplots(figsize=(13, 6))
     sns.scatterplot(data=df_f, x='Longitude', y='Latitude', size='Magnitude', sizes=(4, 130),
-                    hue='Depth_Class', hue_order=CLASES_PROF, palette=COLORES_PROF,
+                    hue='Depth_Class', hue_order=CLASES_PROF, palette=COLOR_POR_CLASE,
                     alpha=0.55, edgecolor=None, ax=ax)
     ax.set_xlim(-180, 180)
     ax.set_ylim(-90, 90)
-    ax.set_title('Epicentros (tamaño = magnitud, color = clase de profundidad)')
+    ax.set_title('Ubicación de cada evento (tamaño = magnitud, color = profundidad)')
     ax.set_xlabel('Longitud (°)')
     ax.set_ylabel('Latitud (°)')
     ax.legend(bbox_to_anchor=(1.01, 1), loc='upper left', title='Profundidad / Magnitud', fontsize=9)
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
+    mostrar(fig)
+
+    # Cuándo
+    st.markdown('#### ¿Cuándo ocurren?')
+    anios = range(rango_anio[0], rango_anio[1] + 1)
+    por_anio = df_f.groupby('Year').size().reindex(anios, fill_value=0)
+    if len(por_anio) >= 15:
+        ini, fin = por_anio.iloc[:5], por_anio.iloc[-10:]
+        if fin.mean() > ini.mean() * 1.1:
+            tendencia = 'Cada vez se registran más eventos'
+        elif fin.mean() < ini.mean() * 0.9:
+            tendencia = 'Cada vez se registran menos eventos'
+        else:
+            tendencia = 'El número de eventos por año se mantiene parecido'
+        fmt = lambda x: f'{x:.0f}' if x >= 10 or x == int(x) else f'{x:.1f}'
+        st.markdown(f'**{tendencia}:** entre {ini.index[0]} y {ini.index[-1]} hubo en promedio '
+                    f'{fmt(ini.mean())} por año, y entre {fin.index[0]} y {fin.index[-1]}, {fmt(fin.mean())} por año.')
+    else:
+        st.markdown(f'**En el periodo seleccionado se registraron en promedio {por_anio.mean():.0f} eventos por '
+                    f'año.** El año con más registros fue {por_anio.idxmax()}, con {por_anio.max()}.')
+    por_tipo = df_f.groupby(['Year', 'Tipo']).size().unstack(fill_value=0).reindex(anios, fill_value=0)
+    fig, ax = plt.subplots(figsize=(13, 4))
+    for tipo, color in [('Sismo natural', 'tab:blue'), ('Explosión nuclear', 'tab:red'),
+                        ('Explosión', 'tab:orange'), ('Estallido de roca', 'tab:gray')]:
+        if tipo in por_tipo.columns and por_tipo[tipo].sum() > 0:
+            ax.plot(por_tipo.index, por_tipo[tipo], marker='o', ms=3, color=color, label=tipo)
+    ax.set_title('Eventos registrados cada año')
+    ax.set_xlabel('Año')
+    ax.set_ylabel('Cantidad de eventos')
+    ax.legend(title='Tipo de evento')
+    mostrar(fig)
+
+    col_m, col_p = st.columns(2)
+
+    # Qué tan fuertes
+    with col_m:
+        st.markdown('#### ¿Qué tan fuertes son?')
+        clases = df_f['Magnitude_Class'].value_counts().reindex(CLASES_MAG).fillna(0).astype(int)
+        grandes = (f'Solo {clases.iloc[3]} llegaron a magnitud 8 o más.' if clases.iloc[3] > 1 else
+                   'Solo uno llegó a magnitud 8 o más.' if clases.iloc[3] == 1 else
+                   'Ninguno llegó a magnitud 8 o más.')
+        st.markdown(f'**{de_cada_diez(clases.iloc[0], n_total)} de cada 10 eventos son moderados** (magnitud 5.5 a '
+                    f'5.9). {grandes}')
+        nombres = ['Moderados\n(5.5 a 5.9)', 'Fuertes\n(6 a 6.9)', 'Muy fuertes\n(7 a 7.9)', 'Grandes\n(8 o más)']
+        fig, ax = plt.subplots(figsize=(7, 4.5))
+        sns.barplot(x=nombres, y=clases.values, hue=nombres, palette='YlOrRd', legend=False, ax=ax)
+        for i, v in enumerate(clases.values):
+            ax.text(i, v, f'{v:,}'.replace(',', ' ') + f'\n({v / n_total * 100:.1f} %)',
+                    ha='center', va='bottom', fontsize=9)
+        ax.set_ylim(0, clases.max() * 1.2)
+        ax.set_title('Eventos según su magnitud')
+        ax.set_xlabel('')
+        ax.set_ylabel('Cantidad de eventos')
+        mostrar(fig, col_m)
+
+    # A qué profundidad
+    with col_p:
+        st.markdown('#### ¿A qué profundidad se originan?')
+        prof = df_f['Depth_Class'].value_counts().reindex(CLASES_PROF).fillna(0).astype(int)
+        if prof.iloc[0] == n_total:
+            st.markdown('**Todos los eventos seleccionados se originan a menos de 70 km** de profundidad.')
+        else:
+            profundos = (f'Solo el {prof.iloc[2] / n_total * 100:.1f} % ocurre a más de 300 km.' if prof.iloc[2] else
+                         'Ninguno ocurre a más de 300 km.')
+            st.markdown(f'**{de_cada_diez(prof.iloc[0], n_total)} de cada 10 eventos se originan a menos de 70 km** '
+                        f'de profundidad. {profundos}')
+        nombres_p = ['Superficial\n(hasta 70 km)', 'Intermedia\n(70 a 300 km)', 'Profunda\n(más de 300 km)']
+        fig, ax = plt.subplots(figsize=(7, 4.5))
+        ax.bar(nombres_p, prof.values, color=COLORES_PROF)
+        for i, v in enumerate(prof.values):
+            ax.text(i, v, f'{v:,}'.replace(',', ' ') + f'\n({v / n_total * 100:.1f} %)',
+                    ha='center', va='bottom', fontsize=9)
+        ax.set_ylim(0, prof.max() * 1.2)
+        ax.set_title('Eventos según su profundidad')
+        ax.set_ylabel('Cantidad de eventos')
+        mostrar(fig, col_p)
+
+    with st.expander('Detalle técnico: gráficos complementarios de la Tarea 3'):
+        st.caption('El tipo de magnitud indica el método con que se calculó la fuerza del sismo; las escalas que '
+                   'empiezan por MW se basan en la energía liberada y son las más usadas hoy.')
+        col_a, col_b = st.columns(2)
+        with col_a:
+            conteo = df_f['Magnitude Type'].value_counts().head(10)
+            fig, ax = plt.subplots(figsize=(7, 4.5))
+            sns.barplot(x=conteo.values, y=conteo.index, hue=conteo.index, palette='viridis', legend=False, ax=ax)
+            for i, v in enumerate(conteo.values):
+                ax.text(v, i, f' {v:,}', va='center', fontsize=9)
+            ax.set_xlim(0, conteo.max() * 1.15)
+            ax.set_title('Eventos por tipo de magnitud (10 más frecuentes)')
+            ax.set_xlabel('Número de eventos')
+            ax.set_ylabel('Tipo de magnitud')
+            mostrar(fig, col_a)
+        with col_b:
+            presentes = [c for c in CLASES_PROF if c in df_f['Depth_Class'].unique()]
+            datos_violin = df_f.assign(Depth_Class=df_f['Depth_Class'].astype(str))
+            fig, ax = plt.subplots(figsize=(7, 4.5))
+            sns.violinplot(data=datos_violin, x='Depth_Class', y='Magnitude', hue='Depth_Class', order=presentes,
+                           hue_order=presentes, palette=COLOR_POR_CLASE, inner='quartile', cut=0, legend=False,
+                           ax=ax)
+            n_clase = df_f['Depth_Class'].value_counts().reindex(presentes)
+            ax.set_xticks(range(len(presentes)))
+            ax.set_xticklabels([f'{c}\n(n = {n:,})' for c, n in n_clase.items()], fontsize=9)
+            ax.set_title('Magnitud según la profundidad del sismo')
+            ax.set_xlabel('Clase de profundidad')
+            ax.set_ylabel('Magnitud')
+            mostrar(fig, col_b)
+
+        fig, axes = plt.subplots(1, 2, figsize=(13, 3.8))
+        sns.boxplot(x=df_f['Magnitude'], color='#f4a261',
+                    flierprops=dict(marker='o', markersize=3, alpha=0.4), ax=axes[0])
+        axes[0].set_title('Distribución de la magnitud')
+        axes[0].set_xlabel('Magnitud')
+        sns.boxplot(x=df_f['Depth'], color='#2a9d8f',
+                    flierprops=dict(marker='o', markersize=3, alpha=0.4), ax=axes[1])
+        axes[1].set_title('Distribución de la profundidad')
+        axes[1].set_xlabel('Profundidad (km)')
+        mostrar(fig)
+
+        mag_anual = df_f.groupby('Year')['Magnitude'].agg(['mean', 'max'])
+        fig, ax = plt.subplots(figsize=(13, 3.8))
+        ax.plot(mag_anual.index, mag_anual['max'], color='tab:purple', marker='o', ms=3,
+                label='Magnitud máxima del año')
+        ax.plot(mag_anual.index, mag_anual['mean'], color='tab:green', marker='s', ms=3,
+                label='Magnitud promedio del año')
+        ax.set_title('Magnitud máxima y promedio por año')
+        ax.set_xlabel('Año')
+        ax.set_ylabel('Magnitud')
+        ax.legend()
+        mostrar(fig)
 
 # ---------------- Validación estadística ----------------
 with tab_est:
@@ -208,8 +312,8 @@ with tab_est:
     res = prueba_t(df_f)
     if res is None:
         st.info('Con los filtros actuales no hay suficientes sismos naturales y explosiones nucleares para '
-                'hacer la comparación. Incluya ambos tipos de evento y años anteriores a 1980, que es cuando '
-                'aparecen las explosiones en el catálogo.')
+                'hacer la comparación. Incluya ambos tipos de evento y algún año entre 1966 y 1996, que es el '
+                'periodo en que aparecen las explosiones nucleares en el catálogo.')
     else:
         c1, c2, c3 = st.columns(3)
         c1.metric('Profundidad promedio, sismos naturales', f'{res["media1"]:.1f} km',
@@ -226,25 +330,23 @@ with tab_est:
                     palette=['#264653', '#e76f51'], legend=False, ax=ax)
         ax.set_title('¿A qué profundidad ocurre cada tipo de evento, en promedio?')
         ax.set_ylabel('')
-        fig.tight_layout()
-        col_g.pyplot(fig)
-        plt.close(fig)
+        mostrar(fig, col_g)
 
         if res['p'] < 0.05:
             st.success(
-                f'**Conclusión:** la diferencia es real y no se explica por casualidad. Los sismos naturales '
-                f'se originan en promedio a {res["media1"]:.0f} km bajo la superficie, mientras que las '
-                f'explosiones nucleares se registran prácticamente en la superficie ({res["media2"]:.1f} km). '
-                f'Es decir, la profundidad sirve como señal para distinguir un sismo de origen natural de una '
-                f'explosión provocada por el ser humano.')
+                f'**Conclusión:** la diferencia es real y no se explica por casualidad. Las explosiones nucleares '
+                f'del catálogo se registran cerca de la superficie ({res["media2"]:.1f} km en promedio), mientras '
+                f'que los sismos naturales abarcan profundidades mucho más variadas, con un promedio de '
+                f'{res["media1"]:.0f} km. Esto no quiere decir que la profundidad baste para reconocer una '
+                f'explosión: cerca de ocho de cada diez sismos naturales también son superficiales.')
         else:
             st.warning('**Conclusión:** con los registros seleccionados no hay pruebas suficientes para afirmar '
                        'que la profundidad sea distinta entre ambos tipos de evento.')
 
-        st.caption('Esta comparación muestra que los dos grupos son diferentes, pero no explica por sí sola la '
-                   'causa. La razón está en el origen físico de cada evento: los sismos nacen del movimiento de '
-                   'las placas a decenas o cientos de kilómetros, y las pruebas nucleares se hacían cerca de la '
-                   'superficie.')
+        st.caption('Esta comparación muestra que los dos grupos son diferentes, pero los datos no explican la causa. '
+                   'Contexto de otras fuentes, no medido en este catálogo: los sismos se producen por el movimiento '
+                   'de las placas tectónicas, a decenas o cientos de kilómetros, y las pruebas nucleares se hacían '
+                   'cerca de la superficie.')
 
         with st.expander('Detalle técnico de la prueba (para quien lo necesite)'):
             st.markdown(
@@ -258,6 +360,8 @@ with tab_est:
 # ---------------- Hallazgos ----------------
 with tab_hal:
     st.subheader('Lo que dicen los datos, en palabras sencillas')
+    st.info('Esta sección resume el catálogo completo, por eso sus textos y sus dos gráficos no cambian con los '
+            'filtros del panel izquierdo.')
 
     st.markdown('### ¿Qué analicé?')
     st.markdown(
@@ -270,78 +374,94 @@ with tab_hal:
     st.markdown(
         '1. **La gran mayoría de los sismos fuertes son del escalón más bajo.** Siete de cada diez están entre '
         '5.5 y 5.9. En 52 años solo hubo 40 sismos de magnitud 8 o más.\n'
-        '2. **Ocho de cada diez sismos se originan cerca de la superficie**, a menos de 70 km de profundidad.\n'
-        '3. **Los sismos no se reparten al azar.** Se concentran en franjas bien definidas: el llamado Cinturón '
-        'de Fuego, que rodea el océano Pacífico e incluye la costa pacífica y los Andes de Suramérica, y una '
-        'franja que va del Mediterráneo hasta Indonesia.\n'
-        '4. **Cada año se registran más sismos.** Se pasó de unos 240 por año en 1965 a entre 450 y 550 en los '
-        'años recientes.\n'
-        '5. **Las explosiones nucleares ocurren en la superficie y los sismos naturales mucho más abajo**, a 71 km '
-        'en promedio. Esta diferencia es clara y no es fruto de la casualidad.\n'
-        '6. **Entre más estaciones registran la profundidad de un sismo, más estaciones suelen registrar también '
-        'su magnitud.** Las dos cifras suben juntas porque ambas dependen de cuántas estaciones de medición había '
-        'cerca del evento, no porque una produzca la otra. Este dato solo existe para una pequeña parte de los '
-        'sismos, los más recientes y mejor monitoreados.')
+        '2. **Ocho de cada diez eventos se originan cerca de la superficie**, a menos de 70 km de profundidad.\n'
+        '3. **Los sismos no se reparten al azar.** Se concentran en franjas bien definidas: alrededor del océano '
+        'Pacífico, incluida la costa pacífica y los Andes de Suramérica, y en una franja que va del Mediterráneo '
+        'hasta Indonesia.\n'
+        '4. **Cada año se registran más sismos.** En 1965 hubo 339. El promedio de 1965 a 1969 fue de unos 290 '
+        'por año y el de 2007 a 2016, de unos 520.\n'
+        '5. **Las explosiones nucleares del catálogo se registran cerca de la superficie**, a 0.3 km en promedio y '
+        'ninguna a más de 33 km, **mientras que los sismos naturales abarcan profundidades mucho más variadas**, '
+        'desde la superficie hasta 700 km, con un promedio de 71 km. La diferencia no es fruto de la casualidad. '
+        'Aun así, cerca de ocho de cada diez sismos naturales también son superficiales.\n'
+        '6. **Los sismos que fueron registrados por muchas estaciones al calcular su profundidad también fueron '
+        'registrados por muchas estaciones al calcular su magnitud.** Las dos cifras suben juntas porque ambas '
+        'dependen de cuántas estaciones de medición había cerca del sismo, no porque una provoque la otra. Este '
+        'dato solo existe para 636 sismos, unos 3 de cada 100 del catálogo, casi todos de los años más recientes.')
 
+    sismos_cat = df[df['Type'] == 'Earthquake']
     col_h1, col_h2 = st.columns(2)
     with col_h1:
-        clases = df_f['Magnitude_Class'].value_counts().reindex(CLASES_MAG).fillna(0)
-        nombres = ['Moderados\n(5.5 a 5.9)', 'Fuertes\n(6 a 6.9)', 'Muy fuertes\n(7 a 7.9)', 'Grandes\n(8 o más)']
+        por_anio_cat = sismos_cat.groupby('Year').size()
+        periodos = pd.Series({'1965 a 1969': por_anio_cat.loc[1965:1969].mean(),
+                              '2007 a 2016': por_anio_cat.loc[2007:2016].mean()})
         fig, ax = plt.subplots(figsize=(7, 4.5))
-        sns.barplot(x=nombres, y=clases.values, hue=nombres, palette='YlOrRd', legend=False, ax=ax)
-        for i, v in enumerate(clases.values):
-            ax.text(i, v, f'{int(v):,}'.replace(',', ' '), ha='center', va='bottom', fontsize=10)
-        ax.set_title('¿Qué tan fuertes son los sismos registrados?')
-        ax.set_xlabel('')
-        ax.set_ylabel('Cantidad de sismos')
-        fig.tight_layout()
-        st.pyplot(fig)
-        plt.close(fig)
+        ax.bar(periodos.index, periodos.values, color=['#a8dadc', '#1d3557'], width=0.55)
+        for i, v in enumerate(periodos.values):
+            ax.text(i, v, f'{v:.0f}', ha='center', va='bottom', fontsize=11)
+        ax.set_ylim(0, periodos.max() * 1.15)
+        ax.set_title('Sismos registrados por año, en promedio')
+        ax.set_ylabel('Sismos por año')
+        mostrar(fig, col_h1)
 
     with col_h2:
-        anual = df_f[df_f['Type'] == 'Earthquake'].groupby('Year').size()
+        reparto = (pd.crosstab(df['Type'], df['Depth_Class'], normalize='index')
+                   .reindex(index=['Nuclear Explosion', 'Earthquake'], columns=CLASES_PROF) * 100)
         fig, ax = plt.subplots(figsize=(7, 4.5))
-        ax.plot(anual.index, anual.values, marker='o', ms=3, color='tab:blue', label='Sismos de cada año')
-        if len(anual) >= 5:
-            ax.plot(anual.index, anual.rolling(5, center=True).mean(), lw=2.5, color='tab:orange',
-                    label='Promedio de cada 5 años')
-        ax.set_title('¿Cuántos sismos fuertes se registran cada año?')
-        ax.set_xlabel('Año')
-        ax.set_ylabel('Cantidad de sismos')
-        ax.legend()
-        fig.tight_layout()
-        st.pyplot(fig)
-        plt.close(fig)
+        izquierda = np.zeros(len(reparto))
+        etiquetas_y = ['Explosiones\nnucleares', 'Sismos naturales']
+        for clase, nombre in zip(CLASES_PROF, ['Superficial (hasta 70 km)', 'Intermedia (70 a 300 km)',
+                                              'Profunda (más de 300 km)']):
+            valores = reparto[clase].values
+            ax.barh(etiquetas_y, valores, left=izquierda, color=COLOR_POR_CLASE[clase], label=nombre)
+            for j, v in enumerate(valores):
+                if v >= 8:
+                    ax.text(izquierda[j] + v / 2, j, f'{v:.0f} %', ha='center', va='center',
+                            color='white', fontsize=10)
+            izquierda += valores
+        ax.set_xlim(0, 100)
+        ax.set_xlabel('Porcentaje de eventos')
+        ax.set_title('¿A qué profundidad ocurre cada tipo de evento?')
+        ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.18), ncol=2, fontsize=9, frameon=False)
+        mostrar(fig, col_h2)
 
     st.markdown('### ¿Qué significa?')
+    st.markdown('**Lo que muestran los datos**')
     st.markdown(
-        '1. Los sismos moderados son los que más se repiten, así que son el escenario que hay que esperar con '
-        'mayor frecuencia. Los grandes son raros, pero causan los daños más graves y deben tenerse en cuenta como '
-        'el caso extremo.\n'
-        '2. Un sismo cercano a la superficie sacude con más fuerza el terreno y las construcciones que uno '
-        'profundo de la misma magnitud. Como la mayoría son superficiales, el riesgo para viviendas, puentes y '
-        'vías es alto.\n'
-        '3. El riesgo está concentrado en ciertas regiones. Colombia está dentro del Cinturón de Fuego, por lo '
-        'que hace parte de las zonas más expuestas del planeta.\n'
-        '4. El aumento de sismos por año no quiere decir que la Tierra tiemble más. Lo más probable es que '
-        'refleje que con los años se instalaron más y mejores estaciones de medición, que detectan eventos que '
-        'antes no quedaban registrados.\n'
-        '5. La profundidad sirve para distinguir un sismo natural de una explosión hecha por el ser humano.\n'
-        '6. Que dos cifras suban juntas no prueba que una cause la otra. Esta relación habla de qué tan bien '
-        'equipada estaba la red de medición, no de cómo es el sismo, y no sirve para hacer predicciones sobre '
-        'los sismos en general.')
+        '1. Los sismos moderados son los más frecuentes y los de magnitud 8 o más son raros: en promedio, menos '
+        'de uno por año.\n'
+        '2. La actividad sísmica registrada se concentra en ciertas regiones del planeta y no se reparte por igual.\n'
+        '3. Registrarse muy cerca de la superficie es una característica de las explosiones del catálogo, pero no '
+        'basta para reconocerlas, porque la mayoría de los sismos naturales también son superficiales.\n'
+        '4. La relación entre las estaciones que calculan la profundidad y las que calculan la magnitud describe '
+        'qué tan bien equipada estaba la red de medición en cada caso, no cómo es el sismo. No dice nada sobre la fuerza o la profundidad de los sismos y, por estar basada en tan pocos '
+        'casos, no sirve para sacar conclusiones sobre todo el catálogo.')
+    st.markdown('**Lo que se sabe por otras fuentes** (no se mide en este catálogo)')
+    st.markdown(
+        '- La sismología explica que un sismo superficial sacude con más fuerza el terreno que uno profundo de la '
+        'misma magnitud. Por eso el predominio de sismos superficiales se asocia con mayor riesgo para viviendas, '
+        'puentes y vías.\n'
+        '- Las franjas de mayor actividad coinciden con los bordes de las placas tectónicas. Colombia está dentro '
+        'del Cinturón de Fuego del Pacífico.\n'
+        '- El aumento de los registros coincide con la expansión de las redes de estaciones sismológicas desde los '
+        'años sesenta, así que no indica necesariamente que la Tierra tiemble más.')
 
     st.markdown('### ¿Qué se recomendaría?')
+    st.markdown('**A partir de los datos**')
     st.markdown(
-        '- Exigir y revisar el cumplimiento de las normas de construcción sismorresistente, con prioridad en '
-        'las zonas del Cinturón de Fuego.\n'
-        '- Diseñar los planes de emergencia pensando en sismos superficiales, que son los más frecuentes y los '
-        'que más sacuden el terreno.\n'
+        '- Separar las explosiones y otros eventos artificiales antes de cualquier estudio sobre sismos naturales, '
+        'y no usar solo la profundidad para clasificar un evento.\n'
         '- No usar el conteo anual de sismos para afirmar que la actividad sísmica va en aumento; para comparar '
         'épocas conviene usar periodos con una cobertura de estaciones parecida.\n'
-        '- Separar las explosiones y otros eventos artificiales antes de cualquier estudio sobre sismos naturales.\n'
-        '- Al revisar cifras que se mueven juntas, preguntar siempre qué hay detrás antes de tomar decisiones '
-        'con base en esa relación.')
+        '- Antes de tomar una decisión porque dos cifras se mueven juntas, revisar qué las conecta. En este caso '
+        'las dos dependen de la cantidad de estaciones, así que lo que mejora ambas mediciones es contar con una '
+        'red de estaciones más densa en las zonas sísmicas.')
+    st.markdown('**Apoyándose además en otras fuentes**')
+    st.markdown(
+        '- Exigir y revisar el cumplimiento de las normas de construcción sismorresistente, con prioridad en las '
+        'zonas donde el mapa muestra más epicentros, como la costa pacífica y los Andes.\n'
+        '- Diseñar los planes de emergencia pensando en sismos superficiales, que son los más frecuentes en el '
+        'catálogo y, según la sismología, los que más sacuden el terreno.')
 
     st.divider()
     st.caption('Elaborado por Hermes Santiago Reyes Bermúdez · Programación para el Análisis de Datos '
